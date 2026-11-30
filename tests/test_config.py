@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from app.config import AppConfig, AutoPRConfig, MinutesConfig, load_config
 
 
@@ -233,3 +235,28 @@ def test_vad_integer_valued_float_is_accepted(tmp_path: Path) -> None:
     p = tmp_path / "c.toml"
     p.write_text("[vad]\nmin_silence_ms = 800.0\n", encoding="utf-8")
     assert load_config(p).vad.min_silence_ms == 800
+
+
+def test_auto_pr_branch_mode_and_inbox_branch(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(
+        '[auto_pr]\nmode = "branch"\ninbox_branch = "auto/inbox-x"\n', encoding="utf-8"
+    )
+    cfg = load_config(path)
+    assert cfg.auto_pr.mode == "branch"
+    assert cfg.auto_pr.inbox_branch == "auto/inbox-x"
+
+
+def test_auto_pr_blank_inbox_branch_falls_back_to_default(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text('[auto_pr]\nmode = "branch"\ninbox_branch = "  "\n', encoding="utf-8")
+    cfg = load_config(path)
+    assert cfg.auto_pr.inbox_branch == "auto/transcript-inbox"
+
+
+@pytest.mark.parametrize("value", ["main", "-x", "a b"])
+def test_auto_pr_invalid_inbox_branch_falls_back(tmp_path: Path, value: str) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(f'[auto_pr]\nmode = "branch"\ninbox_branch = "{value}"\n', encoding="utf-8")
+    cfg = load_config(path)
+    assert cfg.auto_pr.inbox_branch == "auto/transcript-inbox"

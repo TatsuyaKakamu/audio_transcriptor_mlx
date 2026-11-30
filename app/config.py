@@ -11,7 +11,7 @@ CONFIG_PATH = Path.home() / ".config" / "mlx-audio-transcriptor" / "config.toml"
 
 _DEFAULT_EXTENSIONS: frozenset[str] = frozenset({".wav", ".mp3"})
 
-AUTO_PR_MODES: frozenset[str] = frozenset({"pr", "direct"})
+AUTO_PR_MODES: frozenset[str] = frozenset({"pr", "direct", "branch"})
 
 
 @dataclass(frozen=True)
@@ -45,7 +45,9 @@ class AutoPRConfig:
     pr_body_template: str = _DEFAULT_PR_BODY_TEMPLATE
     gh_repo: str = ""
     # "pr": ブランチを切って PR を作る / "direct": default_branch へ直接コミットして push する
+    # "branch": PR を作らず inbox_branch に積み上げて push する
     mode: str = "pr"
+    inbox_branch: str = "auto/transcript-inbox"
 
 
 @dataclass(frozen=True)
@@ -148,12 +150,13 @@ def _parse_auto_pr(data: dict) -> AutoPRConfig:
         repo_path = Path(str(repo_path_raw)).expanduser()
     else:
         repo_path = defaults.repo_path
+    default_branch = str(data.get("default_branch", defaults.default_branch))
     return AutoPRConfig(
         enabled=bool(data.get("enabled", defaults.enabled)),
         repo_path=repo_path,
         transcript_subdir=str(data.get("transcript_subdir", defaults.transcript_subdir)),
         minutes_subdir=str(data.get("minutes_subdir", defaults.minutes_subdir)),
-        default_branch=str(data.get("default_branch", defaults.default_branch)),
+        default_branch=default_branch,
         branch_prefix=str(data.get("branch_prefix", defaults.branch_prefix)),
         commit_message_template=str(
             data.get("commit_message_template", defaults.commit_message_template)
@@ -162,7 +165,18 @@ def _parse_auto_pr(data: dict) -> AutoPRConfig:
         pr_body_template=str(data.get("pr_body_template", defaults.pr_body_template)),
         gh_repo=str(data.get("gh_repo", defaults.gh_repo)),
         mode=_parse_auto_pr_mode(data.get("mode", defaults.mode)),
+        inbox_branch=_parse_inbox_branch(data, default_branch),
     )
+
+
+def _parse_inbox_branch(data: dict, default_branch: str) -> str:
+    fallback = AutoPRConfig().inbox_branch
+    raw = str(data.get("inbox_branch", fallback)).strip()
+    # 既定ブランチと同じ名前だと branch モードが直接 push になり、"-" 始まりは git のオプションと誤認される
+    if not raw or raw.startswith("-") or raw == default_branch or any(c.isspace() for c in raw):
+        logger.warning("invalid auto_pr.inbox_branch %r; falling back to %r", raw, fallback)
+        return fallback
+    return raw
 
 
 def _parse_auto_pr_mode(raw: object) -> str:
