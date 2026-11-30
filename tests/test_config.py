@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from app.config import AppConfig, AutoPRConfig, MinutesConfig, load_config
 
 
@@ -248,5 +250,13 @@ def test_auto_pr_branch_mode_and_inbox_branch(tmp_path: Path) -> None:
 def test_auto_pr_blank_inbox_branch_falls_back_to_default(tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
     path.write_text('[auto_pr]\nmode = "branch"\ninbox_branch = "  "\n', encoding="utf-8")
+    cfg = load_config(path)
+    assert cfg.auto_pr.inbox_branch == "auto/transcript-inbox"
+
+
+@pytest.mark.parametrize("value", ["main", "-x", "a b"])
+def test_auto_pr_invalid_inbox_branch_falls_back(tmp_path: Path, value: str) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(f'[auto_pr]\nmode = "branch"\ninbox_branch = "{value}"\n', encoding="utf-8")
     cfg = load_config(path)
     assert cfg.auto_pr.inbox_branch == "auto/transcript-inbox"

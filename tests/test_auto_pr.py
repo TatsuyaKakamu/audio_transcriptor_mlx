@@ -143,7 +143,7 @@ def test_happy_path_creates_branch_and_pr(tmp_path: Path, monkeypatch) -> None:
     assert "github.com/example/repo/pull/42" in notify_mock.call_args_list[1].args[1]
 
     command_strings = [" ".join(c) for c in calls]
-    assert any(c == "git fetch origin main" for c in command_strings)
+    assert any(c == "git fetch origin +refs/heads/main:refs/remotes/origin/main" for c in command_strings)
     assert any(c.startswith("git worktree add --detach ") and c.endswith(" origin/main") for c in command_strings)
     assert any(c.startswith("git checkout -b auto-test/2026-05-23-") for c in command_strings)
     assert any(c.startswith("git add -- ") for c in command_strings)
@@ -441,6 +441,7 @@ def test_direct_mode_commits_and_pushes_to_default_branch(tmp_path: Path, monkey
     assert ok is True
     command_strings = [" ".join(c) for c in calls]
     assert "git push origin HEAD:refs/heads/main" in command_strings
+    assert not any(args[:2] == ["git", "ls-remote"] for args in calls)
     assert not any(args[:3] == ["git", "checkout", "-b"] for args in calls)
     assert not any(args[0] == "gh" for args in calls)
     assert not any("--force" in args for args in calls if args[:2] == ["git", "push"])
@@ -478,7 +479,7 @@ def test_direct_mode_retries_with_rebase_after_rejected_push(tmp_path: Path, mon
     assert sum(1 for a in calls if _is_push(a)) == 2
     first_push = next(i for i, a in enumerate(calls) if _is_push(a))
     after = [" ".join(a) for a in calls[first_push + 1 :]]
-    assert "git fetch origin main" in after
+    assert "git fetch origin +refs/heads/main:refs/remotes/origin/main" in after
     assert "git rebase origin/main" in after
 
 
@@ -583,10 +584,19 @@ def _run_branch_mode(tmp_path: Path, monkeypatch, scripted: list):
 
 
 def test_branch_mode_appends_to_existing_inbox_branch(tmp_path: Path, monkeypatch) -> None:
-    ok, cmds, calls, notify_mock = _run_branch_mode(tmp_path, monkeypatch, [])
+    # ls-remote が rc=0 を返す = inbox ブランチが origin に存在する
+    ok, cmds, calls, notify_mock = _run_branch_mode(
+        tmp_path, monkeypatch, [(_is_ls_remote, _ProcResult(0, "abc\trefs/heads/x", ""))]
+    )
 
     assert ok is True
-    assert "git fetch origin auto/transcript-inbox" in cmds
+    assert (
+        "git ls-remote --exit-code --heads origin refs/heads/auto/transcript-inbox" in cmds
+    )
+    assert (
+        "git fetch origin +refs/heads/auto/transcript-inbox:refs/remotes/origin/auto/transcript-inbox"
+        in cmds
+    )
     assert any(
         c.startswith("git worktree add --detach ") and c.endswith(" origin/auto/transcript-inbox")
         for c in cmds
@@ -652,5 +662,5 @@ def test_branch_mode_retries_with_rebase_onto_inbox(tmp_path: Path, monkeypatch)
     assert ok is True
     first_push = next(i for i, a in enumerate(calls) if _is_push(a))
     after = [" ".join(a) for a in calls[first_push + 1 :]]
-    assert "git fetch origin auto/transcript-inbox" in after
+    assert "git fetch origin +refs/heads/auto/transcript-inbox:refs/remotes/origin/auto/transcript-inbox" in after
     assert "git rebase origin/auto/transcript-inbox" in after

@@ -248,7 +248,7 @@ CLI では macOS 通知センターに「議事録生成失敗」が届き、GUI
 
 ### PR を作らず固定ブランチへ積み上げる（`mode = "branch"`）
 
-`mode = "branch"` にすると、`inbox_branch`（既定 `auto/transcript-inbox`）へコミットを積み上げて push する（`gh` は不要、PR は作らない）。`origin/<inbox_branch>` があればその上に、無ければ `origin/<default_branch>` から作ってコミットする。リモートの存在確認（`git ls-remote`）が通信・認証エラーで失敗した場合は失敗扱い。push の再試行・force push をしない点・通知のタイトルは `mode = "direct"` と同じで、本文は `<repo名>@<inbox_branch>: <コミットメッセージ>` になる。main への取り込みは利用者が別途行う。
+`mode = "branch"` にすると、`inbox_branch`（既定 `auto/transcript-inbox`）へコミットを積み上げて push する（`gh` は不要、PR は作らない）。`origin/<inbox_branch>` があればその上に、無ければ `origin/<default_branch>` から作ってコミットする。リモートの存在確認（`git ls-remote`）が通信・認証エラーで失敗した場合は失敗扱い。push の再試行・force push をしない点・通知のタイトルは `mode = "direct"` と同じで、本文は `<repo名>@<inbox_branch>: <コミットメッセージ>` になる。`inbox_branch` が空・`-` 始まり・空白を含む・`default_branch` と同名の場合は警告して既定値に戻す。main への取り込みは利用者が別途行う。
 
 ### 警告（公開リポジトリ運用上の注意）
 

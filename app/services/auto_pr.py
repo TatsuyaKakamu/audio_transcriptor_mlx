@@ -124,6 +124,11 @@ def publish_pair(
     return True
 
 
+def _fetch_branch(repo_path: Path, branch: str) -> None:
+    # 明示 refspec にして、fetch 設定が狭いクローン（single-branch など）でも origin/<branch> を更新する
+    _run_git(repo_path, ["fetch", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}"])
+
+
 def _remote_branch_exists(repo_path: Path, branch: str) -> bool:
     result = subprocess.run(
         ["git", "ls-remote", "--exit-code", "--heads", "origin", f"refs/heads/{branch}"],
@@ -151,7 +156,7 @@ def _push_direct(worktree_path: Path, target_branch: str) -> None:
     last_error: AutoPRError | None = None
     for attempt in range(_DIRECT_PUSH_ATTEMPTS):
         if attempt > 0:
-            _run_git(worktree_path, ["fetch", "origin", target_branch])
+            _fetch_branch(worktree_path, target_branch)
             try:
                 _run_git(worktree_path, ["rebase", f"origin/{target_branch}"])
             except AutoPRError:
@@ -162,7 +167,7 @@ def _push_direct(worktree_path: Path, target_branch: str) -> None:
             return
         except AutoPRError as e:
             last_error = e
-            logger.warning("direct push attempt %d failed: %s", attempt + 1, e)
+            logger.warning("push attempt %d to %s failed: %s", attempt + 1, target_branch, e)
             # 認証エラーや保護ブランチなど、rebase しても直らない拒否は再試行しない
             if not _NON_FAST_FORWARD_RE.search(str(e)):
                 raise
@@ -198,16 +203,16 @@ def _preflight(
     if minutes_path is not None and not minutes_path.is_file():
         raise AutoPRError(f"minutes が見つかりません: {minutes_path}")
 @contextmanager
-def _temporary_worktree(repo_path: Path, default_branch: str) -> Iterator[Path]:
-    """Yield a disposable worktree based on origin/default_branch."""
+def _temporary_worktree(repo_path: Path, base_branch: str) -> Iterator[Path]:
+    """Yield a disposable worktree based on origin/<base_branch>."""
     with tempfile.TemporaryDirectory(prefix="mlx-audio-transcriptor-") as temp_dir:
         worktree_path = Path(temp_dir) / "worktree"
         added = False
         try:
-            _run_git(repo_path, ["fetch", "origin", default_branch])
+            _fetch_branch(repo_path, base_branch)
             _run_git(
                 repo_path,
-                ["worktree", "add", "--detach", str(worktree_path), f"origin/{default_branch}"],
+                ["worktree", "add", "--detach", str(worktree_path), f"origin/{base_branch}"],
             )
             added = True
             yield worktree_path
