@@ -54,6 +54,8 @@ def publish_pair(
 
     mode "pr": push a new branch and open a PR.
     mode "direct": commit on top of origin/default_branch and push it directly.
+    mode "branch": commit on top of origin/inbox_branch (created from
+    default_branch if missing) and push it there, without a PR.
 
     Returns True only when the publish step succeeded. Any failure is
     swallowed (logged + macOS notification) and returns False.
@@ -61,8 +63,9 @@ def publish_pair(
     if not cfg.enabled:
         return False
 
-    direct = cfg.mode == "direct"
+    direct = cfg.mode in ("direct", "branch")
     labels = _DIRECT_LABELS if direct else _PR_LABELS
+    push_target = cfg.inbox_branch if cfg.mode == "branch" else cfg.default_branch
 
     repo_path = Path(cfg.repo_path).expanduser()
     try:
@@ -79,7 +82,10 @@ def publish_pair(
     result_text = ""
     try:
         date_str = _resolve_date(minutes_path, audio_path)
-        branch = cfg.default_branch if direct else _build_branch_name(cfg.branch_prefix, date_str)
+        branch = push_target if direct else _build_branch_name(cfg.branch_prefix, date_str)
+        base_branch = cfg.default_branch
+        if cfg.mode == "branch" and _remote_branch_exists(repo_path, push_target):
+            base_branch = push_target
         variables = _build_variables(
             date_str=date_str,
             transcript_path=transcript_path,
@@ -87,7 +93,7 @@ def publish_pair(
             branch=branch,
         )
 
-        with _temporary_worktree(repo_path, cfg.default_branch) as worktree_path:
+        with _temporary_worktree(repo_path, base_branch) as worktree_path:
             if not direct:
                 _run_git(worktree_path, ["checkout", "-b", branch])
 
@@ -97,8 +103,8 @@ def publish_pair(
             _run_git(worktree_path, ["commit", "-m", commit_msg])
 
             if direct:
-                _push_direct(worktree_path, cfg.default_branch)
-                result_text = f"{repo_path.name}@{cfg.default_branch}: {commit_msg}"
+                _push_direct(worktree_path, push_target)
+                result_text = f"{repo_path.name}@{push_target}: {commit_msg}"
             else:
                 _run_git(
                     worktree_path, ["push", "-u", "origin", branch], timeout=_PUSH_TIMEOUT_SEC
@@ -118,19 +124,36 @@ def publish_pair(
     return True
 
 
-def _push_direct(worktree_path: Path, default_branch: str) -> None:
-    """Push the detached HEAD commit to origin/default_branch.
+def _remote_branch_exists(repo_path: Path, branch: str) -> bool:
+    result = subprocess.run(
+        ["git", "ls-remote", "--exit-code", "--heads", "origin", f"refs/heads/{branch}"],
+        cwd=str(repo_path),
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=_GIT_TIMEOUT_SEC,
+    )
+    if result.returncode == 0:
+        return True
+    # --exit-code は一致する ref が無いとき 2 を返す。それ以外は通信・認証の失敗
+    if result.returncode == 2:
+        return False
+    raise AutoPRError(f"git ls-remote 失敗: {result.stderr.strip()[-160:]}")
+
+
+def _push_direct(worktree_path: Path, target_branch: str) -> None:
+    """Push the detached HEAD commit to origin/<target_branch>.
 
     If someone else pushed in the meantime (non-fast-forward), fetch and rebase
     onto the new tip, then retry. Never force-push.
     """
-    refspec = f"HEAD:refs/heads/{default_branch}"
+    refspec = f"HEAD:refs/heads/{target_branch}"
     last_error: AutoPRError | None = None
     for attempt in range(_DIRECT_PUSH_ATTEMPTS):
         if attempt > 0:
-            _run_git(worktree_path, ["fetch", "origin", default_branch])
+            _run_git(worktree_path, ["fetch", "origin", target_branch])
             try:
-                _run_git(worktree_path, ["rebase", f"origin/{default_branch}"])
+                _run_git(worktree_path, ["rebase", f"origin/{target_branch}"])
             except AutoPRError:
                 _try_rebase_abort(worktree_path)
                 raise

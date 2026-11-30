@@ -132,7 +132,12 @@ default_branch = "main"
 # "pr": ブランチを切って PR を作成する (default)
 # "direct": PR を作らず default_branch へ直接コミットして push する（gh 不要）。
 #           競合で拒否されたら fetch → rebase して最大 3 回再試行。force push はしない。
+# "branch": PR を作らず inbox_branch へコミットを積み上げて push する（gh 不要）。
+#           inbox_branch が無ければ default_branch から作る。再試行は "direct" と同じ。
 mode = "pr"
+
+# mode = "branch" のときの push 先ブランチ（空文字なら既定値）
+inbox_branch = "auto/transcript-inbox"
 
 # ブランチ名: <branch_prefix><YYYY-MM-DD>-<6文字ランダム英数字>
 branch_prefix = "auto-transcript/"

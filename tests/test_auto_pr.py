@@ -554,3 +554,103 @@ def test_direct_mode_does_not_retry_non_ff_unrelated_rejection(tmp_path: Path, m
     assert ok is False
     assert sum(1 for a in calls if _is_push(a)) == 1
     assert not any(a[:2] == ["git", "rebase"] for a in calls)
+
+
+def _is_ls_remote(args):
+    return args[:3] == ["git", "ls-remote", "--exit-code"]
+
+
+def _run_branch_mode(tmp_path: Path, monkeypatch, scripted: list):
+    repo = _make_repo(tmp_path)
+    transcript = _make_transcript(tmp_path)
+    minutes = _make_minutes(tmp_path)
+    audio = _make_audio(tmp_path)
+
+    run, calls = _fake_runner(scripted)
+    monkeypatch.setattr(subprocess, "run", run)
+    notify_mock = MagicMock()
+    monkeypatch.setattr(auto_pr.notifier, "notify", notify_mock)
+    monkeypatch.setattr(
+        auto_pr.shutil, "which", lambda name: None if name == "gh" else "/usr/bin/" + name
+    )
+    ok = auto_pr.publish_pair(
+        transcript_path=transcript,
+        minutes_path=minutes,
+        audio_path=audio,
+        cfg=_cfg(repo, mode="branch", inbox_branch="auto/transcript-inbox"),
+    )
+    return ok, [" ".join(c) for c in calls], calls, notify_mock
+
+
+def test_branch_mode_appends_to_existing_inbox_branch(tmp_path: Path, monkeypatch) -> None:
+    ok, cmds, calls, notify_mock = _run_branch_mode(tmp_path, monkeypatch, [])
+
+    assert ok is True
+    assert "git fetch origin auto/transcript-inbox" in cmds
+    assert any(
+        c.startswith("git worktree add --detach ") and c.endswith(" origin/auto/transcript-inbox")
+        for c in cmds
+    )
+    assert "git push origin HEAD:refs/heads/auto/transcript-inbox" in cmds
+    assert not any(c.startswith("git push origin HEAD:refs/heads/main") for c in cmds)
+    assert not any(args[0] == "gh" for args in calls)
+    assert not any("--force" in args for args in calls if args[:2] == ["git", "push"])
+    assert [c.args[0] for c in notify_mock.call_args_list] == ["コミット中…", "コミット完了"]
+
+
+def test_branch_mode_creates_inbox_branch_from_default_when_missing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    ok, cmds, _, _ = _run_branch_mode(
+        tmp_path, monkeypatch, [(_is_ls_remote, _ProcResult(2, "", ""))]
+    )
+
+    assert ok is True
+    assert any(
+        c.startswith("git worktree add --detach ") and c.endswith(" origin/main") for c in cmds
+    )
+    assert "git push origin HEAD:refs/heads/auto/transcript-inbox" in cmds
+
+
+def test_branch_mode_ls_remote_failure_aborts(tmp_path: Path, monkeypatch) -> None:
+    ok, cmds, calls, notify_mock = _run_branch_mode(
+        tmp_path, monkeypatch, [(_is_ls_remote, _ProcResult(128, "", "Could not read from remote"))]
+    )
+
+    assert ok is False
+    assert not any(a[:2] == ["git", "push"] for a in calls)
+    assert [c.args[0] for c in notify_mock.call_args_list][-1] == "コミット失敗"
+
+
+def test_branch_mode_retries_with_rebase_onto_inbox(tmp_path: Path, monkeypatch) -> None:
+    push_results = iter(
+        [_ProcResult(1, "", " ! [rejected] HEAD -> auto/transcript-inbox (fetch first)"),
+         _ProcResult(0, "", "")]
+    )
+    repo = _make_repo(tmp_path)
+    transcript = _make_transcript(tmp_path)
+    audio = _make_audio(tmp_path)
+    calls: list[list[str]] = []
+
+    def run(args, **kwargs):
+        calls.append(list(args))
+        if _is_push(args):
+            return next(push_results)
+        return _ProcResult()
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(auto_pr.notifier, "notify", MagicMock())
+    monkeypatch.setattr(auto_pr.shutil, "which", lambda name: "/usr/bin/" + name)
+
+    ok = auto_pr.publish_pair(
+        transcript_path=transcript,
+        minutes_path=None,
+        audio_path=audio,
+        cfg=_cfg(repo, mode="branch"),
+    )
+
+    assert ok is True
+    first_push = next(i for i, a in enumerate(calls) if _is_push(a))
+    after = [" ".join(a) for a in calls[first_push + 1 :]]
+    assert "git fetch origin auto/transcript-inbox" in after
+    assert "git rebase origin/auto/transcript-inbox" in after

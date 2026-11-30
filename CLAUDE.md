@@ -80,6 +80,7 @@ Whisper は音の無い区間に「ご視聴ありがとうございました」
 - preflight: `repo_path` 存在・`.git`・`git`/`gh` バイナリ・トランスクリプトと議事録の存在を確認
 - `origin/<default_branch>` から一時 `git worktree` を作り、その中でブランチ作成・コミット・push・PR作成を完結する。通常のローカルクローンの変更・現在のブランチには触れない
 - `mode = "direct"` では一時 worktree（detached）でコミットし `git push origin HEAD:refs/heads/<default_branch>` する。ブランチ作成と `gh` は使わない（preflight の `gh` 確認も省く）。拒否されたら `fetch` → `rebase origin/<default_branch>` して計 `_DIRECT_PUSH_ATTEMPTS`(3) 回まで push。rebase 失敗時は `rebase --abort` して失敗扱い。force push はしない。未知の `mode` は警告して `"pr"` に戻す
+- `mode = "branch"` は direct と同じ push 経路で、push 先を `inbox_branch` にする。`git ls-remote --exit-code --heads` で `origin/<inbox_branch>` の有無を見て、あればそこ、無ければ `origin/<default_branch>` を一時 worktree の起点にする（rc 2 = 無し、それ以外の非 0 は失敗扱い）
 - `transcript_subdir` / `minutes_subdir` がリポジトリ外を指す場合は `relative_to()` で abort
 - テンプレート変数: `{date}`, `{transcript_name}`, `{minutes_name}`, `{topic}`, `{branch}`（未定義は空文字、構文エラー時は生のテンプレートを使用）
 - `config.toml.example` には**プレースホルダのみ**記載（実在パス・GitHub ID は書かない。config.toml 本体は gitignore 対象）

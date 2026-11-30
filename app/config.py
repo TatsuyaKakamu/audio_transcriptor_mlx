@@ -11,7 +11,7 @@ CONFIG_PATH = Path.home() / ".config" / "mlx-audio-transcriptor" / "config.toml"
 
 _DEFAULT_EXTENSIONS: frozenset[str] = frozenset({".wav", ".mp3"})
 
-AUTO_PR_MODES: frozenset[str] = frozenset({"pr", "direct"})
+AUTO_PR_MODES: frozenset[str] = frozenset({"pr", "direct", "branch"})
 
 
 @dataclass(frozen=True)
@@ -45,7 +45,9 @@ class AutoPRConfig:
     pr_body_template: str = _DEFAULT_PR_BODY_TEMPLATE
     gh_repo: str = ""
     # "pr": ブランチを切って PR を作る / "direct": default_branch へ直接コミットして push する
+    # "branch": PR を作らず inbox_branch に積み上げて push する
     mode: str = "pr"
+    inbox_branch: str = "auto/transcript-inbox"
 
 
 @dataclass(frozen=True)
@@ -162,6 +164,7 @@ def _parse_auto_pr(data: dict) -> AutoPRConfig:
         pr_body_template=str(data.get("pr_body_template", defaults.pr_body_template)),
         gh_repo=str(data.get("gh_repo", defaults.gh_repo)),
         mode=_parse_auto_pr_mode(data.get("mode", defaults.mode)),
+        inbox_branch=str(data.get("inbox_branch", "")).strip() or defaults.inbox_branch,
     )
 
 
